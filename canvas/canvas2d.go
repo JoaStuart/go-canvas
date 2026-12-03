@@ -99,7 +99,7 @@ func (c *Canvas2d) Set(canvas js.Value, width int, height int) {
 	c.gctx = draw2dimg.NewGraphicContext(c.image)
 
 	// init font
-	c.font, _ = truetype.Parse(FontData["font.ttf"])
+	c.font, _ = truetype.Parse(FontDataTTF)
 
 	c.fontData = draw2d.FontData{
 		Name:   "roboto",
