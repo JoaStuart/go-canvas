@@ -7,4 +7,4 @@ require (
 	github.com/llgcode/draw2d v0.0.0-20261203131546-2f1125d2cd94
 )
 
-require golang.org/x/image v0.0.0-20180708004352-c73c2afc3b81 // indirect
+require golang.org/x/image v0.36.0 // indirect
