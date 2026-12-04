@@ -19,67 +19,50 @@ package main
 
 import (
 	"image/color"
-	"syscall/js"
-	"time"
 
+	"github.com/joastuart/go-canvas/canvas"
 	"github.com/llgcode/draw2d/draw2dimg"
 	"github.com/llgcode/draw2d/draw2dkit"
-	"github.com/joastuart/go-canvas/canvas"
 )
 
 type gameState struct{ laserX, laserY, directionX, directionY, laserSize float64 }
 
-var done chan struct{}
-
 var cvs *canvas.Canvas2d
-var width float64
-var height float64
 
-var gs = gameState{laserSize: 35, directionX: 13.7, directionY: -13.7, laserX: 40, laserY: 40}
-
-// This specifies how long a delay between calls to 'render'.     To get Frame Rate,   1s / renderDelay
-var renderDelay time.Duration = 20 * time.Millisecond
+var gs = gameState{laserSize: 35, directionX: 137, directionY: -137, laserX: 40, laserY: 40}
 
 func main() {
-
-	FrameRate := time.Second / renderDelay
-	println("Hello Browser FPS:", FrameRate)
+	println("Hello Browser")
 	//cvs, _ = canvas.NewCanvas2d(true)
 
 	cvs, _ = canvas.NewCanvas2d(false)
-	cvs.Create(int(js.Global().Get("innerWidth").Float()*0.9), int(js.Global().Get("innerHeight").Float()*0.9)) // Make Canvas 90% of window size.  For testing rendering canvas smaller than full windows
+	cvs.Create(canvas.WindowInnerWidth(), canvas.WindowInnerHeight(), canvas.CreateParams{}) // Make Canvas 100% of window size.
+	// cvs.SetFPS(30)
 
-	height = float64(cvs.Height())
-	width = float64(cvs.Width())
+	// Start rendering loop
+	cvs.Start(Render)
 
-	cvs.Start(60, Render)
-
-	//go doEvery(renderDelay, Render) // Kick off the Render function as go routine as it never returns
-	<-done
-}
-
-// Helper function which calls the required func (in this case 'render') every time.Duration,  Call as a go-routine to prevent blocking, as this never returns
-func doEvery(d time.Duration, f func(time.Time)) {
-	for x := range time.Tick(d) {
-		f(x)
-	}
+	<-cvs.DoneChannel()
 }
 
 // Called from the 'requestAnnimationFrame' function.   It may also be called seperatly from a 'doEvery' function, if the user prefers drawing to be seperate from the annimationFrame callback
-func Render(gc *draw2dimg.GraphicContext) bool {
+func Render(gc *draw2dimg.GraphicContext, deltatime float64) bool {
+	cvs.Resize(canvas.WindowInnerWidth(), canvas.WindowInnerHeight()) // Resize canvas if user resized browser
 
-	if gs.laserX+gs.directionX > width-gs.laserSize || gs.laserX+gs.directionX < gs.laserSize {
+	if gs.laserX+gs.directionX*deltatime > float64(cvs.Width())-gs.laserSize || gs.laserX+gs.directionX*deltatime < gs.laserSize {
 		gs.directionX = -gs.directionX
+		gs.laserX = min(gs.laserX, float64(cvs.Width())-gs.laserSize)
 	}
-	if gs.laserY+gs.directionY > height-gs.laserSize || gs.laserY+gs.directionY < gs.laserSize {
+	if gs.laserY+gs.directionY*deltatime > float64(cvs.Height())-gs.laserSize || gs.laserY+gs.directionY*deltatime < gs.laserSize {
 		gs.directionY = -gs.directionY
+		gs.laserY = min(gs.laserY, float64(cvs.Height())-gs.laserSize)
 	}
 
 	gc.SetFillColor(color.RGBA{0xff, 0xff, 0xff, 0xff})
 	gc.Clear()
 	// move red laser
-	gs.laserX += gs.directionX
-	gs.laserY += gs.directionY
+	gs.laserX += gs.directionX * deltatime
+	gs.laserY += gs.directionY * deltatime
 
 	// draws red 🔴 laser
 	gc.SetFillColor(color.RGBA{0xff, 0x00, 0xff, 0xff})

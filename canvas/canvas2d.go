@@ -16,6 +16,7 @@ package canvas
 
 import (
 	"image"
+	"strings"
 	"syscall/js"
 
 	"github.com/golang/freetype/truetype"
@@ -23,7 +24,16 @@ import (
 	"github.com/llgcode/draw2d/draw2dimg"
 )
 
-type RenderFunc func(gc *draw2dimg.GraphicContext) bool
+// Same as JS `window.innerWidth`
+func WindowInnerWidth() int {
+	return js.Global().Get("innerWidth").Int()
+}
+
+func WindowInnerHeight() int {
+	return js.Global().Get("innerHeight").Int()
+}
+
+type RenderFunc func(gc *draw2dimg.GraphicContext, deltatime float64) bool
 
 type Canvas2d struct {
 	done chan struct{} // Used as part of 'run forever' in the render handler
@@ -62,23 +72,35 @@ func NewCanvas2d(create bool) (*Canvas2d, error) {
 
 	// If create, make a canvas that fills the windows
 	if create {
-		c.Create(int(c.window.Get("innerWidth").Int()), int(c.window.Get("innerHeight").Int()))
+		c.Create(c.window.Get("innerWidth").Int(), c.window.Get("innerHeight").Int(), CreateParams{})
 	}
 
 	return &c, nil
 }
 
+// Channel that returns when canvas callback loop gets stopped
+func (c *Canvas2d) DoneChannel() <-chan struct{} {
+	return c.done
+}
+
+type CreateParams struct {
+	ClassName []string
+}
+
 // Create a new Canvas in the DOM, and append it to the Body.
 // This also calls Set to create relevant shadow Buffer etc
-
-// TODO suspect this needs to be fleshed out with more options
-func (c *Canvas2d) Create(width int, height int) {
+func (c *Canvas2d) Create(width int, height int, params CreateParams) {
 
 	// Make the Canvas
 	canvas := c.doc.Call("createElement", "canvas")
 
 	canvas.Set("height", height)
 	canvas.Set("width", width)
+
+	if len(params.ClassName) > 0 {
+		canvas.Get("classList").Set("value", strings.Join(params.ClassName, " ")) // Add class names
+	}
+
 	c.body.Call("appendChild", canvas)
 
 	c.Set(canvas, width, height)
@@ -92,11 +114,7 @@ func (c *Canvas2d) Set(canvas js.Value, width int, height int) {
 
 	// Setup the 2D Drawing context
 	c.ctx = c.canvas.Call("getContext", "2d")
-	c.imgData = c.ctx.Call("createImageData", width, height) // Note Width, then Height
-	c.image = image.NewRGBA(image.Rect(0, 0, width, height))
-	c.copybuff = js.Global().Get("Uint8Array").New(len(c.image.Pix)) // Static JS buffer for copying data out to JS. Defined once and re-used to save on un-needed allocations
-
-	c.gctx = draw2dimg.NewGraphicContext(c.image)
+	c.createBuffers()
 
 	// init font
 	c.font, _ = truetype.Parse(FontDataTTF)
@@ -112,15 +130,27 @@ func (c *Canvas2d) Set(canvas js.Value, width int, height int) {
 	c.gctx.FontCache = fontCache
 }
 
+func (c *Canvas2d) createBuffers() {
+	c.imgData = c.ctx.Call("createImageData", c.width, c.height) // Note Width, then Height
+	c.image = image.NewRGBA(image.Rect(0, 0, c.width, c.height))
+	c.copybuff = js.Global().Get("Uint8Array").New(len(c.image.Pix)) // Static JS buffer for copying data out to JS. Defined once and re-used to save on un-needed allocations
+
+	c.gctx = draw2dimg.NewGraphicContext(c.image)
+}
+
 // Starts the annimationFrame callbacks running.   (Recently seperated from Create / Set to give better control for when things start / stop)
-func (c *Canvas2d) Start(maxFPS float64, rf RenderFunc) {
-	c.SetFPS(maxFPS)
+func (c *Canvas2d) Start(rf RenderFunc) {
 	c.initFrameUpdate(rf)
 }
 
 // This needs to be called on an 'beforeUnload' trigger, to properly close out the render callback, and prevent browser errors on page Refresh
-func (c *Canvas2d) Stop() {
+func (c *Canvas2d) Stop(destroy bool) {
 	c.window.Call("cancelAnimationFrame", c.reqID)
+
+	if destroy {
+		c.canvas.Call("remove")
+	}
+
 	c.done <- struct{}{}
 	close(c.done)
 }
@@ -150,12 +180,13 @@ func (c *Canvas2d) initFrameUpdate(rf RenderFunc) {
 		var renderFrame js.Func
 		var lastTimestamp float64
 
-		renderFrame = js.FuncOf(func(this js.Value, args []js.Value) interface{} {
+		renderFrame = js.FuncOf(func(this js.Value, args []js.Value) any {
 
 			timestamp := args[0].Float()
-			if timestamp-lastTimestamp >= c.timeStep { // Constrain FPS
+			deltatime := timestamp - lastTimestamp
+			if deltatime >= c.timeStep { // Constrain FPS
 				if rf != nil { // If required, call the requested render function, before copying the frame
-					if rf(c.gctx) { // Only copy the image back if RenderFunction returns TRUE. (i.e. stuff has changed.)  This allows Render to return false, saving time this cycle if nothing changed.  (Keep frame as before)
+					if rf(c.gctx, deltatime/1000) { // Only copy the image back if RenderFunction returns TRUE. (i.e. stuff has changed.)  This allows Render to return false, saving time this cycle if nothing changed.  (Keep frame as before)
 						c.imgCopy()
 					}
 				} else { // Just do the copy, rendering must be being done elsewhere
@@ -181,4 +212,25 @@ func (c *Canvas2d) imgCopy() {
 	js.CopyBytesToJS(c.copybuff, c.image.Pix)
 	c.imgData.Get("data").Call("set", c.copybuff)
 	c.ctx.Call("putImageData", c.imgData, 0, 0)
+}
+
+// Resized the canvas to the given size.
+// Safe to call from `RenderFunc`, will drop FPS slightly when resized
+func (c *Canvas2d) Resize(width int, height int) {
+	if width == c.width && height == c.height {
+		return
+	}
+
+	c.width = width
+	c.height = height
+
+	c.canvas.Set("width", width)
+	c.canvas.Set("height", height)
+	c.createBuffers()
+
+	c.gctx = draw2dimg.NewGraphicContext(c.image)
+}
+
+func (c *Canvas2d) JsCanvas() js.Value {
+	return c.canvas
 }
