@@ -19,17 +19,21 @@ package main
 
 import (
 	"image/color"
+	"math"
 
 	"github.com/joastuart/go-canvas/canvas"
 	"github.com/llgcode/draw2d/draw2dimg"
 	"github.com/llgcode/draw2d/draw2dkit"
 )
 
-type gameState struct{ laserX, laserY, directionX, directionY, laserSize float64 }
+type gameState struct {
+	laserX, laserY, directionX, directionY, laserSize float64
+	clientX, clientY                                  int
+}
 
 var cvs *canvas.Canvas2d
 
-var gs = gameState{laserSize: 35, directionX: 137, directionY: -137, laserX: 40, laserY: 40}
+var gs = gameState{laserSize: 35, directionX: 137, directionY: -137, laserX: 40, laserY: 40, clientX: 0, clientY: 0}
 
 func main() {
 	println("Hello Browser")
@@ -40,9 +44,43 @@ func main() {
 	// cvs.SetFPS(30)
 
 	// Start rendering loop
-	cvs.Start(Render)
+	cvs.Start(Render, Event)
 
 	<-cvs.DoneChannel()
+}
+
+func Event(evt canvas.InputEvent) bool {
+	switch evt := evt.(type) {
+	case canvas.KeyEvent:
+		switch evt.Key {
+		case "w":
+			gs.directionX += math.Copysign(50, gs.directionX)
+			gs.directionY += math.Copysign(50, gs.directionY)
+
+		case "s":
+			gs.directionX -= math.Copysign(50, gs.directionX)
+			gs.directionY -= math.Copysign(50, gs.directionY)
+
+		default:
+			return false
+		}
+		return true
+
+	case canvas.WheelEvent:
+		if evt.DeltaY > 0 {
+			gs.laserSize -= 5
+		} else if evt.DeltaY < 0 {
+			gs.laserSize += 5
+		}
+
+		return true
+
+	case canvas.MoveEvent:
+		gs.clientX = evt.ClientX
+		gs.clientY = evt.ClientY
+	}
+
+	return false
 }
 
 // Called from the 'requestAnnimationFrame' function.   It may also be called seperatly from a 'doEvery' function, if the user prefers drawing to be seperate from the annimationFrame callback
@@ -65,7 +103,11 @@ func Render(gc *draw2dimg.GraphicContext, deltatime float64) bool {
 	gs.laserY += gs.directionY * deltatime
 
 	// draws red 🔴 laser
-	gc.SetFillColor(color.RGBA{0xff, 0x00, 0xff, 0xff})
+	if gs.clientX >= int(gs.laserX-gs.laserSize) && gs.clientX <= int(gs.laserX+gs.laserSize) && gs.clientY >= int(gs.laserY-gs.laserSize) && gs.clientY <= int(gs.laserY+gs.laserSize) {
+		gc.SetFillColor(color.RGBA{0xff, 0x00, 0x00, 0xff})
+	} else {
+		gc.SetFillColor(color.RGBA{0xff, 0x00, 0xff, 0xff})
+	}
 	gc.SetStrokeColor(color.RGBA{0xff, 0x00, 0xff, 0xff})
 
 	gc.BeginPath()

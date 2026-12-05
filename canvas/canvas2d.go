@@ -139,7 +139,11 @@ func (c *Canvas2d) createBuffers() {
 }
 
 // Starts the annimationFrame callbacks running.   (Recently seperated from Create / Set to give better control for when things start / stop)
-func (c *Canvas2d) Start(rf RenderFunc) {
+func (c *Canvas2d) Start(rf RenderFunc, ef InputFunc) {
+	if ef != nil {
+		c.registerEventHandlers(ef)
+	}
+
 	c.initFrameUpdate(rf)
 }
 
