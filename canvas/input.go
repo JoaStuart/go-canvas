@@ -126,6 +126,14 @@ func (c *Canvas2d) registerEventHandlers(gohandler InputFunc) {
 		})
 		defer clickevent.Release()
 		c.canvas.Call("addEventListener", "mousedown", clickevent)
+		c.canvas.Call("addEventListener", "mouseup", clickevent)
+
+		contextmenuevent := js.FuncOf(func(this js.Value, args []js.Value) any {
+			args[0].Call("preventDefault")
+			return nil
+		})
+		defer contextmenuevent.Release()
+		c.canvas.Call("addEventListener", "contextmenu", contextmenuevent)
 
 		moveevent := js.FuncOf(func(this js.Value, args []js.Value) any {
 			event := args[0]
