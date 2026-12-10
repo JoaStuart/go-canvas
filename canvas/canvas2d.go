@@ -220,9 +220,9 @@ func (c *Canvas2d) imgCopy() {
 
 // Resized the canvas to the given size.
 // Safe to call from `RenderFunc`, will drop FPS slightly when resized
-func (c *Canvas2d) Resize(width int, height int) {
+func (c *Canvas2d) Resize(width int, height int) *draw2dimg.GraphicContext {
 	if width == c.width && height == c.height {
-		return
+		return c.gctx
 	}
 
 	c.width = width
@@ -233,6 +233,7 @@ func (c *Canvas2d) Resize(width int, height int) {
 	c.createBuffers()
 
 	c.gctx = draw2dimg.NewGraphicContext(c.image)
+	return c.gctx
 }
 
 func (c *Canvas2d) JsCanvas() js.Value {
